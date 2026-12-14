@@ -26,12 +26,12 @@ FinExtract separates the reusable financial data layer from the larger applicati
 ```mermaid
 flowchart TD
     A[SEC EDGAR Company Facts and submissions] --> B[Typed financial facts]
-    D[Primary filing / iXBRL - planned parser] --> E[Source candidates]
+    D[Primary filing XBRL instance XML] --> E[Source candidates]
     F[SEC Financial Statement Data Sets] --> E
     B --> E
     B --> C[Period and filing-date selection]
     E --> G[Corroboration and arithmetic checks]
-    C --> H[Financial statement normalization - planned]
+    C --> H[Named metrics and fiscal periods; full statements planned]
     G --> H
     H --> I[Downstream research and analytics]
 ```
@@ -46,8 +46,14 @@ flowchart TD
 | Typed XBRL candidates and source corroboration | Implemented |
 | SEC bulk dataset adapter with primary context anchors | Implemented; limited test coverage |
 | Scope-aware arithmetic checks | Initial implementation |
-| Primary iXBRL parser, semantic mapping and full statement construction | Planned migration |
-| Public, independently reviewed accuracy benchmark | Planned |
+| Sign/scale anomaly guards and diagnostic selection | Implemented |
+| Standalone fiscal quarters | Implemented with conservative vintage and additive-concept guards |
+| Named metrics | Limited US-GAAP registry; strict default scope |
+| Primary XBRL instance XML and filing retrieval | Implemented; live verification outstanding |
+| Filing calculation linkbase and statement identity checks | Limited implementation; not full XBRL validation |
+| Offline synthetic field and validation benchmarks | Implemented |
+| Public, independently reviewed real-filing benchmark | Planned |
+| Full statement construction and sector-specific reconciliation | Planned |
 
 FinExtract is in early development. A historical filing-date cutoff applied to a current Company Facts document is not a guaranteed point-in-time historical archive. Arithmetic checks are not accounting certification. No standalone accuracy percentage is claimed yet.
 
@@ -58,6 +64,8 @@ git clone https://github.com/prakky10/finextract.git
 cd finextract
 python -m pip install -e ".[dev]"
 python -m pytest
+python benchmarks/evaluate.py
+python benchmarks/evaluate_validation.py
 ```
 
 Set the environment variable SEC_USER_AGENT locally to your application name and your real contact email before making live SEC requests. Do not commit your contact configuration or credentials. No contact is needed for locally cached or downloaded data.
@@ -76,7 +84,11 @@ else:
     print("Missing or conflicting fact")
 ```
 
-The SEC client uses a process-wide request throttle, local caching, bounded retries, fixed SEC endpoints and no redirects. Refresh cached data explicitly when needed. Operators are responsible for SEC fair-access compliance across processes.
+The SEC client uses a process-wide request throttle, local caching, bounded retries, fixed SEC endpoints at data.sec.gov and www.sec.gov and no redirects. Refresh cached data explicitly when needed. Operators are responsible for SEC fair-access compliance across processes.
+
+## Validation and limitations
+
+The offline benchmark gates test extraction and abstention on synthetic gold rows, and primary-instance extraction, corroboration, calculation and statement-check states on synthetic XML. These are regression tests, not measured real-company accuracy. Live SEC filing discovery, real archive precision/unit semantics, and a separately reviewed gold dataset are release prerequisites. A later filing can genuinely correct a sign or scale error; conservative selection may withhold it. Quarter derivation is not a guarantee that reporting definitions remained unchanged. Broader/narrower metric candidates are withheld by default. The standard-library XML adapter supports a limited subset of XBRL and is not a substitute for full taxonomy and presentation resolution.
 
 ## Roadmap
 
