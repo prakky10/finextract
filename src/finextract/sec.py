@@ -55,8 +55,8 @@ class SECEdgarClient:
             raise ValueError("Set SEC_USER_AGENT to your application name and your real contact email.")
         return contact
 
-    def _download(self, url: str) -> bytes:
-        request = Request(url, headers={"User-Agent": self._contact(), "Accept": "application/json",
+    def _download(self, url: str, accept: str = "application/json") -> bytes:
+        request = Request(url, headers={"User-Agent": self._contact(), "Accept": accept,
                                         "Accept-Encoding": "identity"})
         opener = build_opener(_NoRedirect())
         for attempt in range(3):
@@ -111,3 +111,55 @@ class SECEdgarClient:
 
     def get_submissions(self, cik: str | int, *, refresh: bool = False) -> dict:
         return self._fetch("submissions", cik, refresh)
+
+    # ---- one filing's own files (instance document and calculation linkbase)
+
+    def _filing_file(self, cik: str | int, accession: str, name: str, refresh: bool) -> bytes:
+        key = _cik(cik)
+        if not re.fullmatch(r"[0-9]{10}-[0-9]{2}-[0-9]{6}", accession):
+            raise ValueError("Accession must look like 0000000000-00-000000")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}", name) or ".." in name:
+            raise ValueError("Unexpected filing file name")
+        path = self.cache_dir / "filings" / key / accession / name
+        if path.exists() and not refresh:
+            return path.read_bytes()
+        if self.offline:
+            raise FileNotFoundError("Filing file is not available in offline cache")
+        raw = self._download(
+            f"https://www.sec.gov/Archives/edgar/data/{int(key)}/{accession.replace('-', '')}/{name}", accept="*/*")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(raw)
+            os.replace(tmp, path)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        return raw
+
+    def get_filing_files(self, cik: str | int, accession: str, *, refresh: bool = False) -> list[str]:
+        """File names in the filing folder, from EDGAR's index.json."""
+        listing = _decode(self._filing_file(cik, accession, "index.json", refresh))
+        items = listing.get("directory", {}).get("item", [])
+        return [str(item.get("name", "")) for item in items if isinstance(item, dict)]
+
+    def get_instance(self, cik: str | int, accession: str, *, refresh: bool = False) -> bytes:
+        """The filing's XBRL instance. Raises LookupError unless exactly one file qualifies."""
+        return self._filing_file(cik, accession, pick_instance(self.get_filing_files(cik, accession, refresh=refresh)), refresh)
+
+    def get_calculation(self, cik: str | int, accession: str, *, refresh: bool = False) -> bytes | None:
+        """The filing's calculation linkbase, or None when the filer did not provide a separate one."""
+        names = [n for n in self.get_filing_files(cik, accession, refresh=refresh) if n.lower().endswith("_cal.xml")]
+        return self._filing_file(cik, accession, names[0], refresh) if len(names) == 1 else None
+
+
+_NOT_INSTANCE = re.compile(r"(?i)(^FilingSummary\.xml$|^R[0-9]+\.xml$|_(cal|def|lab|pre)\.xml$)")
+
+
+def pick_instance(names: list[str]) -> str:
+    xml = [n for n in names if n.lower().endswith(".xml") and not _NOT_INSTANCE.search(n)]
+    extracted = [n for n in xml if n.lower().endswith("_htm.xml")]  # inline XBRL filings
+    chosen = extracted or xml
+    if len(chosen) != 1:
+        raise LookupError(f"Expected one XBRL instance, found {len(chosen)}")
+    return chosen[0]
