@@ -26,13 +26,18 @@ def _quarters(c: Candidate) -> int:
     return 0 if c.start is None else round(((c.end - c.start).days + 1) / 91)
 
 
+# Do not assume unit aliases or rounding mode until verified on real archives.
+_UOM_ALIASES: dict[str, str] = {}
+_FSDS_DECIMALS = None
+
+
 def dataset_candidates(num: list[dict], pre: list[dict], anchors: list[Candidate]) -> list[Candidate]:
     result = []
     for row in num:
         if row.get("coreg") or row.get("segments") or row.get("value") in (None, ""):
             continue
         matches = [c for c in anchors if c.accession == row.get("adsh") and c.concept == row.get("tag")
-                   and c.unit == row.get("uom") and c.dimensions == () and rounded_end(c.end) == row.get("ddate")
+                   and row.get("uom") == c.unit and c.dimensions == () and rounded_end(c.end) == row.get("ddate")
                    and str(_quarters(c)) == str(row.get("qtrs"))
                    and (row.get("version", "").split("/")[0] == c.taxonomy
                         or row.get("version") == c.accession and c.taxonomy not in {"us-gaap", "dei", "srt", "ifrs-full"})]
@@ -46,7 +51,7 @@ def dataset_candidates(num: list[dict], pre: list[dict], anchors: list[Candidate
         if not presentation:
             continue
         try:
-            result.append(replace(anchor, source="dataset", value=Decimal(row["value"]), decimals=None,
+            result.append(replace(anchor, source="dataset", value=Decimal(row["value"]), decimals=_FSDS_DECIMALS,
                                   context_id=None, calculation="not_available", dimensions=None,
                                   presentation=presentation))
         except (InvalidOperation, ValueError):
