@@ -42,6 +42,14 @@ def extract(index: FactIndex, row: dict) -> Decimal | None:
     if kind == "metric":
         from finextract.metrics import resolve  # added by the metrics task; concept rows work without it
         return getattr(resolve(index, name, end, start).fact, "value", None)
+    if kind == "quarter":
+        from finextract.periods import fiscal_years, quarters
+        concept, label = name.rsplit(":", 1)
+        years = [y for y in fiscal_years(index, concept, row["unit"]) if y.end == date.fromisoformat(row["year_end"])]
+        if len(years) != 1:
+            return None
+        q = quarters(index, concept, years[0], row["unit"]).get(label)
+        return q.value if q is not None and q.start == start and q.end == end else None
     if kind != "concept":
         raise ValueError(f"Unknown benchmark target kind: {kind}")
     return getattr(index.get(name, end, start, row["unit"]), "value", None)
