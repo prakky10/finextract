@@ -40,7 +40,9 @@ def extract(index: FactIndex, row: dict) -> Decimal | None:
     start = date.fromisoformat(row["start"]) if row.get("start") else None
     kind, name = row["target"].split(":", 1)
     if kind == "metric":
-        from finextract.metrics import resolve  # added by the metrics task; concept rows work without it
+        from finextract.metrics import METRICS, resolve
+        if METRICS[name].unit != row["unit"]:
+            raise ValueError("Metric benchmark unit does not match metric definition")
         return getattr(resolve(index, name, end, start).fact, "value", None)
     if kind == "quarter":
         from finextract.periods import fiscal_years, quarters

@@ -1,0 +1,1 @@
+{"id": "syn-metric-revenue-fy2025", "fixture": "synthetic_0000000001.json", "target": "metric:revenue", "start": "2025-01-01", "end": "2025-12-31", "unit": "USD", "expected": "1234000000", "rounding": "-6", "group": "income_statement", "evidence": "Synthetic 10-K, income statement, Total revenues: 1,234 (in millions)"}
