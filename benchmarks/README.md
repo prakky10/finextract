@@ -1,0 +1,3 @@
+# Offline benchmark
+
+Run `python benchmarks/evaluate.py` after installing the project. The initial synthetic fixtures test the evaluator only; the 100% synthetic baseline is not a real-filing accuracy claim. Report correct, missing, wrong, correct abstention and false values separately. For real data, use independently checked filing statement values, exact periods and units, source accessions and explicit precision; keep discovery and issuer-level holdout sets separate. Use a separate baseline for a newly expanded real-filing corpus, not the synthetic baseline. No network requests are needed.
