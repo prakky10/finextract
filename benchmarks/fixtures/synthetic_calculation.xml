@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink">
+ <link:calculationLink xlink:type="extended" xlink:role="http://example.com/role/BalanceSheet">
+  <link:loc xlink:type="locator" xlink:href="https://xbrl.fasb.org/us-gaap/2025/elts/us-gaap-2025.xsd#us-gaap_Assets" xlink:label="a"/>
+  <link:loc xlink:type="locator" xlink:href="https://xbrl.fasb.org/us-gaap/2025/elts/us-gaap-2025.xsd#us-gaap_AssetsCurrent" xlink:label="ac"/>
+  <link:loc xlink:type="locator" xlink:href="https://xbrl.fasb.org/us-gaap/2025/elts/us-gaap-2025.xsd#us-gaap_AssetsNoncurrent" xlink:label="an"/>
+  <link:loc xlink:type="locator" xlink:href="https://xbrl.fasb.org/us-gaap/2025/elts/us-gaap-2025.xsd#us-gaap_LiabilitiesAndStockholdersEquity" xlink:label="le"/>
+  <link:loc xlink:type="locator" xlink:href="https://xbrl.fasb.org/us-gaap/2025/elts/us-gaap-2025.xsd#us-gaap_Liabilities" xlink:label="l"/>
+  <link:loc xlink:type="locator" xlink:href="https://xbrl.fasb.org/us-gaap/2025/elts/us-gaap-2025.xsd#us-gaap_StockholdersEquity" xlink:label="e"/>
+  <link:loc xlink:type="locator" xlink:href="https://xbrl.fasb.org/us-gaap/2025/elts/us-gaap-2025.xsd#us-gaap_MinorityInterest" xlink:label="m"/>
+  <link:calculationArc xlink:type="arc" xlink:from="a" xlink:to="ac" weight="1.0" order="1"/>
+  <link:calculationArc xlink:type="arc" xlink:from="a" xlink:to="an" weight="1.0" order="2"/>
+  <link:calculationArc xlink:type="arc" xlink:from="le" xlink:to="l" weight="1.0" order="1"/>
+  <link:calculationArc xlink:type="arc" xlink:from="le" xlink:to="e" weight="1.0" order="2"/>
+  <link:calculationArc xlink:type="arc" xlink:from="le" xlink:to="m" weight="1.0" order="3"/>
+ </link:calculationLink>
+</link:linkbase>
