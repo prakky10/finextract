@@ -1,0 +1,9 @@
+{"cik": 1, "entityName": "Synthetic Example Corp", "facts": {"us-gaap": {
+  "Assets": {"units": {"USD": [
+    {"end": "2025-12-31", "val": 5000000000, "accn": "0000000001-26-000001", "fy": 2025, "fp": "FY", "form": "10-K", "filed": "2026-02-10"}]}},
+  "Revenues": {"units": {"USD": [
+    {"start": "2025-01-01", "end": "2025-12-31", "val": 1234000000, "accn": "0000000001-26-000001", "fy": 2025, "fp": "FY", "form": "10-K", "filed": "2026-02-10"}]}},
+  "NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": [
+    {"start": "2025-01-01", "end": "2025-03-31", "val": 100000000, "accn": "0000000001-25-000002", "fy": 2025, "fp": "Q1", "form": "10-Q", "filed": "2025-05-01"},
+    {"start": "2025-01-01", "end": "2025-06-30", "val": 250000000, "accn": "0000000001-25-000003", "fy": 2025, "fp": "Q2", "form": "10-Q", "filed": "2025-08-01"}]}}
+}}}
