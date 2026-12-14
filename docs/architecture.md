@@ -1,0 +1,13 @@
+# Architecture and migration boundaries
+
+The initial implementation is extracted from an existing financial research engine into a dependency-free package. Migration is deliberately incremental.
+
+Current pipeline: downloaded Company Facts document -> typed facts -> exact-period selection -> provenance or conflict. The source-independent candidate model also provides corroboration when callers supply primary filing candidates and secondary representations with compatible identities.
+
+The primary parser and statement-level semantic validation are not included yet. Future components must keep extraction agreement, accounting checks, and semantic scope separate. A missing number must not become zero; conflicting sources must remain visible. Exact fiscal periods, currency, dimensions, entity and filing identity must survive normalization.
+
+Planned acceptance tests include original vs restated reporting, 52/53-week years, YTD vs quarter flows, duplicate contexts, segment vs consolidated scope, cash and debt definitions, EPS numerator vs common income, and financial-sector-specific statements.
+
+No proprietary report logic, model prompts, provider configuration, generated reports, private data, credentials, or source repository history should be imported. Each later migration requires a dependency, licensing, and sensitive-content review.
+
+The historical internal benchmarks are not reproduced in this initial repository. No published accuracy claim is made until the standalone engine is evaluated on a reproducible dataset.
