@@ -67,8 +67,9 @@ class FactIndex:
     which gives "as most recently reported" history.
     """
 
-    def __init__(self, companyfacts: dict[str, Any]):
+    def __init__(self, companyfacts: dict[str, Any], *, as_of: date | None = None):
         self.entity_name: str = companyfacts.get("entityName", "")
+        self.as_of = as_of
         self._facts: dict[tuple[str, str], list[Fact]] = {}
         self._resolved: dict[tuple[str, str, frozenset[str]], tuple[Fact, ...]] = {}
         self._conflicts: dict[tuple[str, str, frozenset[str]], tuple[Fact, ...]] = {}
@@ -76,7 +77,8 @@ class FactIndex:
         for taxonomy, concepts in all_facts.items():
             for concept, body in concepts.items():
                 for unit, items in body.get("units", {}).items():
-                    parsed = [f for f in (self._parse(taxonomy, concept, unit, i) for i in items) if f]
+                    parsed = [f for f in (self._parse(taxonomy, concept, unit, i) for i in items)
+                              if f and (as_of is None or f.filed <= as_of)]
                     if parsed:
                         self._facts.setdefault((concept, unit), []).extend(parsed)
         self.forms_seen: set[str] = {
@@ -169,7 +171,10 @@ class FactIndex:
         tolerance_days: int = 0,
     ) -> Fact | None:
         """Fact for an exact period. ``tolerance_days`` allows 52/53-week drift on start."""
+        forms = frozenset(forms)
         candidates = [f for f in self.facts(concept, unit, forms) if f.end == end]
+        if any(f.end == end and f.start == start for f in self.conflicts(concept, unit, forms)):
+            return None
         exact = [f for f in candidates if f.start == start]
         if exact:
             return exact[0]

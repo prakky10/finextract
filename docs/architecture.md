@@ -2,7 +2,7 @@
 
 The initial implementation is extracted from an existing financial research engine into a dependency-free package. Migration is deliberately incremental.
 
-Current pipeline: downloaded Company Facts document -> typed facts -> exact-period selection -> provenance or conflict. The source-independent candidate model also provides corroboration when callers supply primary filing candidates and secondary representations with compatible identities.
+Current pipeline: SEC Company Facts client or downloaded document -> typed facts -> exact-period and filing-date selection -> provenance or conflict. The client uses operator-supplied contact identity, fixed endpoints and a local cache. The bulk dataset adapter binds references to unique primary contexts; it cannot supply those contexts itself. Explicitly scoped arithmetic checks are available for caller-supplied identities. The source-independent candidate model also provides corroboration when callers supply primary filing candidates and secondary representations with compatible identities.
 
 The primary parser and statement-level semantic validation are not included yet. Future components must keep extraction agreement, accounting checks, and semantic scope separate. A missing number must not become zero; conflicting sources must remain visible. Exact fiscal periods, currency, dimensions, entity and filing identity must survive normalization.
 
