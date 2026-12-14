@@ -12,7 +12,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 
-SELECTION_POLICY_VERSION = "sel-v24"
+SELECTION_POLICY_VERSION = "sel-v25"
 
 # Default to domestic periodic filings; other forms may repeat rounded figures.
 ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A"})
@@ -49,6 +49,33 @@ class Fact:
         return (self.end - self.start).days + 1
 
 
+@dataclass(frozen=True)
+class Selection:
+    """Why a lookup did or did not return a fact. ``fact`` is set only when status == "ok"."""
+
+    status: str  # ok | missing_concept | unit_mismatch | form_filtered | no_period | period_mismatch | conflict | suspect_restatement
+    fact: Fact | None = None
+    reason: str = ""
+    alternatives: tuple[Fact, ...] = ()
+    units_available: tuple[str, ...] = ()
+
+
+_SCALE_FACTORS = (Decimal(10) ** 3, Decimal(10) ** 6, Decimal(10) ** 9)
+
+
+def restatement_anomaly(new: Decimal, old: Decimal) -> str | None:
+    """Name the pattern when a re-reported value looks like a tagging error rather than a restatement."""
+    if new == old or new == 0 or old == 0:
+        return None
+    if new == -old:
+        return "sign_flip"
+    ratio = abs(new / old)
+    for factor in _SCALE_FACTORS:
+        if abs(ratio / factor - 1) <= Decimal("0.001") or abs(ratio * factor - 1) <= Decimal("0.001"):
+            return "scale_shift"
+    return None
+
+
 def _parse_date(raw: str | None) -> date | None:
     if not isinstance(raw, str) or not raw:
         return None
@@ -67,9 +94,14 @@ class FactIndex:
     which gives "as most recently reported" history.
     """
 
-    def __init__(self, companyfacts: dict[str, Any], *, as_of: date | None = None):
+    def __init__(self, companyfacts: dict[str, Any], *, as_of: date | None = None,
+                 anomaly_policy: str = "withhold"):
+        if anomaly_policy not in {"withhold", "allow"}:
+            raise ValueError("Unknown anomaly policy")
         self.entity_name: str = companyfacts.get("entityName", "")
         self.as_of = as_of
+        self.anomaly_policy = anomaly_policy
+        self._suspects: dict[tuple[str, str, frozenset[str]], tuple[Fact, ...]] = {}
         self._facts: dict[tuple[str, str], list[Fact]] = {}
         self._resolved: dict[tuple[str, str, frozenset[str]], tuple[Fact, ...]] = {}
         self._conflicts: dict[tuple[str, str, frozenset[str]], tuple[Fact, ...]] = {}
@@ -137,10 +169,12 @@ class FactIndex:
         if cache_key in self._resolved:
             return list(self._resolved[cache_key])
         latest: dict[tuple[date | None, date], list[Fact]] = {}
+        history: dict[tuple[date | None, date], list[Fact]] = {}
         for fact in self._facts.get((concept, unit), []):
             if fact.form not in allowed:
                 continue
             key = (fact.start, fact.end)
+            history.setdefault(key, []).append(fact)
             current = latest.get(key)
             if current is None or fact.filed > current[0].filed:
                 latest[key] = [fact]
@@ -151,6 +185,21 @@ class FactIndex:
         best = [min(group, key=lambda f: (f.accession, f.taxonomy, f.form)) for group in latest.values()
                 if len({(f.taxonomy, f.value) for f in group}) == 1]
         self._conflicts[cache_key] = tuple(f for group in latest.values() if len({(f.taxonomy, f.value) for f in group}) > 1 for f in group)
+        # A re-reported value that is exactly negated, or off by 10^3/10^6/10^9, and that no earlier filing
+        # ever reported, is a likely sign or scale tagging error in one of the two filings. Which one is
+        # wrong cannot be decided here, so the period is withheld and both filings stay visible.
+        suspects: list[Fact] = []
+        if self.anomaly_policy == "withhold":
+            kept = []
+            for fact in best:
+                earlier = [f for f in history[(fact.start, fact.end)] if f.filed < fact.filed]
+                odd = [f for f in earlier if restatement_anomaly(fact.value, f.value)]
+                if odd and not any(f.value == fact.value for f in earlier):
+                    suspects.extend([fact, *odd])
+                else:
+                    kept.append(fact)
+            best = kept
+        self._suspects[cache_key] = tuple(suspects)
         resolved = tuple(sorted(best, key=lambda f: (f.end, f.start or f.end)))
         self._resolved[cache_key] = resolved
         return list(resolved)
@@ -160,6 +209,39 @@ class FactIndex:
         forms = frozenset(forms)
         self.facts(concept, unit, forms)
         return list(self._conflicts[(concept, unit, forms)])
+
+    def suspects(self, concept: str, unit: str = "USD", forms: Iterable[str] = PERIODIC_FORMS) -> list[Fact]:
+        """Withheld latest values and the earlier filings they contradict by sign or scale."""
+        forms = frozenset(forms)
+        self.facts(concept, unit, forms)
+        return list(self._suspects[(concept, unit, forms)])
+
+    def select(self, concept: str, end: date, start: date | None = None, unit: str = "USD",
+               forms: Iterable[str] = PERIODIC_FORMS, tolerance_days: int = 0) -> Selection:
+        """Like ``get`` but says why nothing was returned, so coverage loss can be measured by cause."""
+        forms = frozenset(forms)
+        units = tuple(sorted({u for c, u in self._facts if c == concept}))
+        if not units:
+            return Selection("missing_concept", reason=f"{concept} is not in this document")
+        if unit not in units:
+            return Selection("unit_mismatch", reason=f"{concept} is reported in {', '.join(units)}", units_available=units)
+        fact = self.get(concept, end, start, unit, forms, tolerance_days)
+        if fact is not None:
+            return Selection("ok", fact)
+        same = lambda f: f.end == end and f.start == start
+        conflict = tuple(f for f in self.conflicts(concept, unit, forms) if same(f))
+        if conflict:
+            return Selection("conflict", reason="Same-day filings disagree", alternatives=conflict)
+        suspect = tuple(f for f in self.suspects(concept, unit, forms) if same(f))
+        if suspect:
+            return Selection("suspect_restatement", reason="Latest value differs from an earlier filing by sign or scale",
+                             alternatives=suspect)
+        if not any(f.form in forms for f in self._facts[(concept, unit)]):
+            return Selection("form_filtered", reason="Reported only in forms outside the requested set")
+        other = tuple(f for f in self.facts(concept, unit, forms) if f.end == end)
+        if other:
+            return Selection("period_mismatch", reason="Reported for this end date with a different start", alternatives=other)
+        return Selection("no_period", reason="No fact ends on this date")
 
     def get(
         self,
@@ -173,7 +255,10 @@ class FactIndex:
         """Fact for an exact period. ``tolerance_days`` allows 52/53-week drift on start."""
         forms = frozenset(forms)
         candidates = [f for f in self.facts(concept, unit, forms) if f.end == end]
-        if any(f.end == end and f.start == start for f in self.conflicts(concept, unit, forms)):
+        def unsafe_period(f):
+            return f.end == end and (f.start == start or (start is not None and f.start is not None
+                and abs((f.start - start).days) <= tolerance_days))
+        if any(unsafe_period(f) for f in [*self.conflicts(concept, unit, forms), *self.suspects(concept, unit, forms)]):
             return None
         exact = [f for f in candidates if f.start == start]
         if exact:
@@ -182,10 +267,23 @@ class FactIndex:
                   and abs((f.start - start).days) <= tolerance_days]
         return nearby[0] if len(nearby) == 1 else None
 
-    def instants_on(self, concept: str, end: date, unit: str = "shares") -> list[Fact]:
-        """All instant facts on a date (used for multi-class share counts)."""
-        return [
-            f
-            for f in self._facts.get((concept, unit), [])
-            if f.start is None and f.end == end
-        ]
+    def instants_on(self, concept: str, end: date, unit: str = "shares",
+                    forms: Iterable[str] | None = None) -> list[Fact]:
+        """Instant facts on a date from the most recently filed filing only.
+
+        Every filing that mentions the date repeats the number, so rows from different
+        filings are the same quantity and must never be added together.
+        """
+        allowed = None if forms is None else frozenset(forms)
+        rows = [f for f in self._facts.get((concept, unit), [])
+                if f.start is None and f.end == end and (allowed is None or f.form in allowed)]
+        if not rows:
+            return []
+        newest = max(f.filed for f in rows)
+        accessions = {f.accession for f in rows if f.filed == newest}
+        if len(accessions) != 1:
+            return []  # two filings on the same day: not ordered, so not summable
+        latest = [f for f in rows if f.filed == newest]
+        if len({(f.taxonomy, f.value) for f in latest}) != 1:
+            return []  # Company Facts cannot establish distinct share-class contexts.
+        return [min(latest, key=lambda f: (f.accession, f.taxonomy, f.form))]
