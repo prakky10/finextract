@@ -12,7 +12,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 
-SELECTION_POLICY_VERSION = "sel-v25"
+SELECTION_POLICY_VERSION = "sel-v26"
 
 # Default to domestic periodic filings; other forms may repeat rounded figures.
 ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A"})
@@ -88,18 +88,20 @@ def _parse_date(raw: str | None) -> date | None:
 class FactIndex:
     """Index over a companyfacts JSON document.
 
-    Selection rule (sel-v3, unchanged since): for a given concept, unit and exact period
-    (start, end), keep only facts from periodic forms and pick the one filed
-    most recently. A later 10-K that restates a prior year therefore wins,
-    which gives "as most recently reported" history.
+    Select the most recent allowed filing for an exact concept/unit/period,
+    subject to duplicate, taxonomy and restatement guards. Specify taxonomy
+    explicitly for an isolated US-GAAP, IFRS or DEI view.
     """
 
     def __init__(self, companyfacts: dict[str, Any], *, as_of: date | None = None,
-                 anomaly_policy: str = "withhold"):
+                 anomaly_policy: str = "withhold", taxonomy: str | None = None):
         if anomaly_policy not in {"withhold", "allow"}:
             raise ValueError("Unknown anomaly policy")
         self.entity_name: str = companyfacts.get("entityName", "")
         self.as_of = as_of
+        if taxonomy is not None and (not isinstance(taxonomy, str) or not taxonomy.strip()):
+            raise ValueError("taxonomy must be a non-empty string")
+        self.taxonomy = taxonomy
         self.anomaly_policy = anomaly_policy
         self._suspects: dict[tuple[str, str, frozenset[str]], tuple[Fact, ...]] = {}
         self._facts: dict[tuple[str, str], list[Fact]] = {}
@@ -107,19 +109,15 @@ class FactIndex:
         self._conflicts: dict[tuple[str, str, frozenset[str]], tuple[Fact, ...]] = {}
         all_facts = companyfacts.get("facts", {})
         for taxonomy, concepts in all_facts.items():
+            if self.taxonomy is not None and taxonomy != self.taxonomy:
+                continue
             for concept, body in concepts.items():
                 for unit, items in body.get("units", {}).items():
                     parsed = [f for f in (self._parse(taxonomy, concept, unit, i) for i in items)
                               if f and (as_of is None or f.filed <= as_of)]
                     if parsed:
                         self._facts.setdefault((concept, unit), []).extend(parsed)
-        self.forms_seen: set[str] = {
-            item.get("form", "")
-            for concepts in all_facts.values()
-            for body in concepts.values()
-            for items in body.get("units", {}).values()
-            for item in items
-        }
+        self.forms_seen = {f.form for facts in self._facts.values() for f in facts}
 
     @staticmethod
     def _parse(taxonomy: str, concept: str, unit: str, item: dict[str, Any]) -> Fact | None:
@@ -182,9 +180,11 @@ class FactIndex:
                 current.append(fact)
         # A date does not order two filings submitted on the same day. Neither their accession numbers nor
         # JSON order establishes which conflicting figure is correct. Never fall back to an older value.
-        best = [min(group, key=lambda f: (f.accession, f.taxonomy, f.form)) for group in latest.values()
-                if len({(f.taxonomy, f.value) for f in group}) == 1]
-        self._conflicts[cache_key] = tuple(f for group in latest.values() if len({(f.taxonomy, f.value) for f in group}) > 1 for f in group)
+        ambiguous = {period for period, rows in history.items() if len({f.taxonomy for f in rows}) > 1}
+        best = [min(group, key=lambda f: (f.accession, f.taxonomy, f.form)) for period, group in latest.items()
+                if period not in ambiguous and len({(f.taxonomy, f.value) for f in group}) == 1]
+        self._conflicts[cache_key] = tuple(f for period, group in latest.items()
+            for f in (history[period] if period in ambiguous else group if len({(f.taxonomy, f.value) for f in group}) > 1 else []))
         # A re-reported value that is exactly negated, or off by 10^3/10^6/10^9, and that no earlier filing
         # ever reported, is a likely sign or scale tagging error in one of the two filings. Which one is
         # wrong cannot be decided here, so the period is withheld and both filings stay visible.
@@ -228,10 +228,12 @@ class FactIndex:
         fact = self.get(concept, end, start, unit, forms, tolerance_days)
         if fact is not None:
             return Selection("ok", fact)
-        same = lambda f: f.end == end and f.start == start
+        same = lambda f: f.end == end and (f.start == start or (f.start is not None and start is not None
+            and abs((f.start - start).days) <= tolerance_days))
         conflict = tuple(f for f in self.conflicts(concept, unit, forms) if same(f))
         if conflict:
-            return Selection("conflict", reason="Same-day filings disagree", alternatives=conflict)
+            reason = "Multiple taxonomies for requested period; select a taxonomy" if len({f.taxonomy for f in conflict}) > 1 else "Same-day filings disagree"
+            return Selection("conflict", reason=reason, alternatives=conflict)
         suspect = tuple(f for f in self.suspects(concept, unit, forms) if same(f))
         if suspect:
             return Selection("suspect_restatement", reason="Latest value differs from an earlier filing by sign or scale",
@@ -286,4 +288,5 @@ class FactIndex:
         latest = [f for f in rows if f.filed == newest]
         if len({(f.taxonomy, f.value) for f in latest}) != 1:
             return []  # Company Facts cannot establish distinct share-class contexts.
-        return [min(latest, key=lambda f: (f.accession, f.taxonomy, f.form))]
+        selected = self.get(concept, end, unit=unit, forms=allowed if allowed is not None else self.forms_seen)
+        return [selected] if selected is not None else []
