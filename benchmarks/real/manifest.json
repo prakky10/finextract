@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "review_status": "assistant_transcribed_pending_independent_review",
+  "filings": [
+    {
+      "cik": "0000320193",
+      "issuer": "Apple Inc.",
+      "accession": "0000320193-25-000079",
+      "form": "10-K",
+      "filed": "2025-10-31",
+      "period_end": "2025-09-27",
+      "fixture": "aapl_fy2025.json",
+      "source_file": "CIK0000320193.json",
+      "filing_url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/aapl-20250927.htm",
+      "filing_index": "https://www.sec.gov/Archives/edgar/data/320193/0000320193-25-000079-index.htm"
+    }
+  ]
+}
